@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>密度測量綜合模擬實驗 (沉體 vs 浮體)</title>
+
+    <!-- Tailwind CSS（唯一外部依賴；React / ReactDOM / Babel 已移除） -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        /* ====== 全域：1 頁式 + 觸控優化 ====== */
+        html, body, #root {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;            /* 主體不滾動 */
+            background-color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior: none;
+        }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif; }
+        button, [role="button"] { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+        [draggable="true"] { user-select: none; -webkit-user-drag: element; }
+
+        /* 數據表 / 表單唯一可捲動區 */
+        .scroll-area { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+        /* 自適應字級（避免平板被切掉） */
+        :root { --fs-h1: clamp(15px, 1.8vw, 20px); --fs-base: clamp(11px, 1.1vw, 14px); }
+
+        /* tab 切換用 display，兩部分常駐於 DOM，狀態不會流失 */
+        .tab-hidden { display: none !important; }
+        .tab-shown  { display: block; }
+
+        /* 確保 button 至少 44px hit area（觸控） */
+        @media (pointer: coarse) { .btn-tap { min-height: 44px; } }
+
+        /* 水面動畫 */
+        .water-transition { transition: height 0.7s ease-in-out; }
+        /* 物體被選取（tap-to-move）時的呼吸光圈 */
+        @keyframes pulseRing { 0%,100%{ box-shadow: 0 0 0 3px rgba(250,204,21,.9);} 50%{ box-shadow: 0 0 0 7px rgba(250,204,21,.35);} }
+        .obj-selected { animation: pulseRing 1.2s ease-in-out infinite; }
+        /* 物體移動的過場 */
+        .obj { transition: bottom .7s ease, left .7s ease; }
+        /* 記錄成功時的徽章閃動 */
+        .flash { background:#fcd34d !important; color:#78350f !important; border-color:#fbbf24 !important;
+                 transform: scale(1.25); box-shadow: 0 0 0 4px rgba(252,211,77,.6); }
+
+        /* ====== 初次操作導覽（Onboarding Tour）— 新增區塊，與原功能獨立 ====== */
+        #tour-layer { position: fixed; inset: 0; z-index: 60; }
+        #tour-layer.tour-off { display: none; }
+        #tour-blocker { position: absolute; inset: 0; background: transparent; }
+        #tour-spot {
+            position: absolute; border-radius: 12px; pointer-events: none;
+            box-shadow: 0 0 0 9999px rgba(15, 23, 42, .62), 0 0 0 3px rgba(250, 204, 21, .95);
+            transition: top .35s ease, left .35s ease, width .35s ease, height .35s ease;
+        }
+        #tour-spot.tour-nospot { box-shadow: 0 0 0 9999px rgba(15, 23, 42, .62); width: 0 !important; height: 0 !important; }
+        #tour-card {
+            position: absolute; width: min(340px, calc(100vw - 24px));
+            background: #fff; border-radius: 14px; padding: 14px 16px 12px;
+            box-shadow: 0 12px 32px rgba(0,0,0,.28);
+            transition: top .35s ease, left .35s ease;
+        }
+        #tour-card .tour-step { font-size: 12px; font-weight: 700; color: #6366f1; letter-spacing: .04em; }
+        #tour-card h4 { font-size: 16px; font-weight: 800; color: #1e293b; margin: 4px 0 6px; }
+        #tour-card p  { font-size: 14px; line-height: 1.6; color: #475569; margin: 0; }
+        #tour-card p b { color: #1e293b; }
+        #tour-dots { display: flex; gap: 5px; margin: 12px 0 10px; }
+        #tour-dots span { width: 7px; height: 7px; border-radius: 99px; background: #cbd5e1; transition: all .25s; }
+        #tour-dots span.on { width: 18px; background: #6366f1; }
+        #tour-help-btn { margin-left: auto; align-self: center; }
+    </style>
+<style id="aisi-i18n-styles">
+#aisi-language-bar{height:42px;box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:5px 14px;background:#eef2ff;border-bottom:1px solid #c7d2fe;color:#1e293b;font:600 13px/1.2 system-ui,sans-serif;position:relative;z-index:150;flex-shrink:0}
+#aisi-language{font:600 14px/1.2 system-ui,sans-serif;background:white;color:#0f172a;border:1px solid #94a3b8;border-radius:6px;padding:4px 8px;min-width:160px;height:32px}
+#aisi-language:focus-visible{outline:3px solid #818cf8;outline-offset:1px}
+html,body{width:100%;height:100%;margin:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+#tour-card{max-height:calc(100dvh - 60px);overflow-y:auto}
+@media(max-width:600px){#aisi-language-bar{justify-content:space-between;gap:6px;padding:5px 8px;font-size:10px}#aisi-language{min-width:136px;font-size:12px}}
+#root{height:calc(100dvh - 42px)!important;min-height:0}#root .truncate{white-space:normal;overflow:visible;text-overflow:clip}#root [id$="-badge"]{font-size:13px!important;padding:5px!important}#root label.w-24{width:125px!important}#root [id$="-formBox"]{overflow:auto}#root .tab-btn{white-space:normal;font-size:13px!important;line-height:1.25;padding:8px!important}#root .text-\[16px\].font-black>span{display:none!important}#root [data-obj]{font-size:10px!important;overflow-wrap:anywhere}</style>
+<script id="aisi-i18n-runtime">(function () {
+  'use strict';
+  const catalog = {"密度測量綜合模擬實驗 (沉體 vs 浮體)": ["Density Measurement Laboratory: Sinking and Floating Objects", "Phòng thí nghiệm đo khối lượng riêng: Vật chìm và vật nổi", "Laboratorium Pengukuran Massa Jenis: Benda Tenggelam dan Terapung"], "密度測量綜合模擬": ["Density Laboratory", "Phòng thí nghiệm khối lượng riêng", "Laboratorium Massa Jenis"], "第一部分：沉體密度（排水法）": ["Part 1: Sinking objects (water displacement)", "Phần 1: Vật chìm (phương pháp dời chỗ nước)", "Bagian 1: Benda tenggelam (metode perpindahan air)"], "第二部分：浮體密度（沉錘法）": ["Part 2: Floating objects (sinker method)", "Phần 2: Vật nổi (phương pháp dùng vật dìm)", "Bagian 2: Benda terapung (metode pemberat)"], "第一部分：沉體密度測量": ["Part 1: Measuring the density of sinking objects", "Phần 1: Đo khối lượng riêng của vật chìm", "Bagian 1: Mengukur massa jenis benda tenggelam"], "第二部分：浮體密度測量（沉錘法）": ["Part 2: Measuring the density of floating objects", "Phần 2: Đo khối lượng riêng của vật nổi", "Bagian 2: Mengukur massa jenis benda terapung"], "目標：用電子秤與排水法，分別測出不規則沉體 A、B 的密度。": ["Goal: Use a balance and water displacement to measure the densities of irregular objects A and B.", "Mục tiêu: Dùng cân điện tử và phương pháp dời chỗ nước để đo khối lượng riêng của hai vật có hình dạng không đều A và B.", "Tujuan: Gunakan neraca dan perpindahan air untuk mengukur massa jenis benda tak beraturan A dan B."], "目標：木塊會浮！想辦法（提示：綁上鐵塊）測出木塊的密度。": ["Goal: The wooden block floats! Find its density. Hint: Tie it to the iron block.", "Mục tiêu: Khối gỗ nổi! Hãy tìm khối lượng riêng của nó. Gợi ý: Buộc nó vào khối sắt.", "Tujuan: Balok kayu terapung! Tentukan massa jenisnya. Petunjuk: Ikatkan pada balok besi."], "沉體 A": ["Sinking object A", "Vật chìm A", "Benda tenggelam A"], "沉體 B": ["Sinking object B", "Vật chìm B", "Benda tenggelam B"], "木塊(浮體)": ["Wooden block (floater)", "Khối gỗ (vật nổi)", "Balok kayu (benda terapung)"], "鐵塊(沉體)": ["Iron block (sinker)", "Khối sắt (vật chìm)", "Balok besi (benda tenggelam)"], "單測木塊 (浮體)": ["Wooden block alone (floater)", "Chỉ khối gỗ (vật nổi)", "Balok kayu saja (benda terapung)"], "單測鐵塊 (沉體)": ["Iron block alone (sinker)", "Chỉ khối sắt (vật chìm)", "Balok besi saja (benda tenggelam)"], "木塊與鐵塊綁定": ["Wood and iron tied together", "Khối gỗ và khối sắt buộc vào nhau", "Kayu dan besi diikat bersama"], "單測木塊": ["Wooden block alone", "Chỉ khối gỗ", "Balok kayu saja"], "單測鐵塊": ["Iron block alone", "Chỉ khối sắt", "Balok besi saja"], "兩者綁定": ["Both blocks tied together", "Hai khối buộc vào nhau", "Kedua balok diikat bersama"], "木塊": ["Wood", "Gỗ", "Kayu"], "鐵塊": ["Iron", "Sắt", "Besi"], "質量 M(g)": ["Mass M (g)", "Khối lượng M (g)", "Massa M (g)"], "原水量 V₁(mL)": ["Initial V₁ (mL)", "Thể tích đầu V₁ (mL)", "Volume awal V₁ (mL)"], "後水量 V₂(mL)": ["Final V₂ (mL)", "Thể tích sau V₂ (mL)", "Volume akhir V₂ (mL)"], "體積 V(cm³)": ["Volume V (cm³)", "Thể tích V (cm³)", "Volume V (cm³)"], "電子秤讀數": ["Balance reading", "Số chỉ của cân", "Pembacaan neraca"], "放入前讀數": ["Reading before immersion", "Số chỉ trước khi nhúng vật", "Pembacaan sebelum pencelupan"], "放入後讀數": ["Reading after immersion", "Số chỉ sau khi nhúng vật", "Pembacaan setelah pencelupan"], "電子秤": ["Electronic balance", "Cân điện tử", "Neraca elektronik"], "拖曳 / 點選後點此區放上秤盤": ["Drag an object here, or select it and tap here.", "Kéo vật vào đây, hoặc chọn vật rồi chạm vào đây.", "Seret benda ke sini, atau pilih benda lalu ketuk di sini."], "量杯": ["Measuring beaker", "Cốc đong", "Gelas ukur"], "加水": ["Add water", "Thêm nước", "Tambah air"], "倒水": ["Remove water", "Bớt nước", "Kurangi air"], "目前讀數：": ["Current reading: ", "Số chỉ hiện tại: ", "Pembacaan saat ini: "], "用繩子將兩者綁定（沉錘法）": ["Tie the blocks together (sinker method)", "Buộc hai khối vào nhau (dùng vật dìm)", "Ikat kedua balok (metode pemberat)"], "解開繩子": ["Untie the blocks", "Tháo dây buộc", "Lepaskan ikatan"], "實驗桌面（拖曳或點選物體移動）": ["Lab bench (drag or tap to move objects)", "Bàn thí nghiệm (kéo hoặc chạm để di chuyển vật)", "Meja praktikum (seret atau ketuk untuk memindahkan benda)"], "實驗數據紀錄表": ["Experimental data table", "Bảng số liệu thí nghiệm", "Tabel data percobaan"], "匯出紀錄 CSV": ["Export records as CSV", "Xuất dữ liệu CSV", "Ekspor data CSV"], "清除紀錄": ["Clear records", "Xóa dữ liệu", "Hapus data"], "測量狀態": ["Object / setup", "Vật / cách bố trí", "Benda / susunan"], "密度 D": ["Density D", "Khối lượng riêng D", "Massa jenis D"], "記錄數據": ["Record data", "Ghi số liệu", "Catat data"], "紀錄數據": ["Record data", "Ghi số liệu", "Catat data"], "狀態": ["Setup", "Cách bố trí", "Susunan"], "尚未記錄數據...": ["No data recorded yet...", "Chưa có số liệu...", "Belum ada data yang dicatat..."], "尚未輸入數據": ["No measurements entered", "Chưa nhập số liệu", "Belum ada pengukuran yang dimasukkan"], "請至少輸入一項測量結果，再按「記錄數據」。": ["Enter at least one measurement, then select Record data.", "Nhập ít nhất một kết quả đo, sau đó chọn Ghi số liệu.", "Masukkan setidaknya satu hasil pengukuran, lalu pilih Catat data."], "清除確認": ["Confirm clearing records", "Xác nhận xóa dữ liệu", "Konfirmasi penghapusan data"], "確定要清除「": ["Clear all records for “", "Xóa tất cả dữ liệu của “", "Hapus semua data untuk “"], "」的所有紀錄嗎？": ["”?", "”?", "”?"], "（注意：": ["(Note: ", "(Lưu ý: ", "(Catatan: "], " 次記錄上限不會因此歸零）": ["-record allowance will not be restored.)", " lượt ghi sẽ không được khôi phục.)", " kali pencatatan tidak akan dipulihkan.)"], "確定": ["Confirm", "Xác nhận", "Konfirmasi"], "我知道了": ["Got it", "Đã hiểu", "Mengerti"], "取消": ["Cancel", "Hủy", "Batal"], "已記錄 ": ["Recorded: ", "Đã ghi: ", "Tercatat: "], "已達 ": ["Limit reached: ", "Đã đạt giới hạn: ", "Batas tercapai: "], " 次上限": [" records", " lượt ghi", " kali pencatatan"], "步驟 ": ["Step ", "Bước ", "Langkah "], "略過導覽": ["Skip tour", "Bỏ qua hướng dẫn", "Lewati panduan"], "上一步": ["Back", "Trước", "Kembali"], "下一步": ["Next", "Tiếp", "Lanjut"], "開始實驗 ✓": ["Start experiment ✓", "Bắt đầu thí nghiệm ✓", "Mulai percobaan ✓"], "操作說明": ["Instructions", "Hướng dẫn", "Petunjuk"], "重看操作導覽": ["Replay the guided tour", "Xem lại hướng dẫn", "Ulangi panduan"], "👋 歡迎來到密度測量實驗室": ["👋 Welcome to the Density Laboratory", "👋 Chào mừng đến với phòng thí nghiệm khối lượng riêng", "👋 Selamat datang di Laboratorium Massa Jenis"], "接下來用 1 分鐘帶你認識各區的操作方式。<br>可按 <b>下一步</b>，或用鍵盤 ← → 切換，Esc 略過。": ["Take a one-minute tour of the controls.<br>Select <b>Next</b>, use ← → to navigate, or press Esc to skip.", "Dành một phút để làm quen với các nút điều khiển.<br>Chọn <b>Tiếp</b>, dùng ← → để chuyển bước, hoặc nhấn Esc để bỏ qua.", "Kenali kontrol dalam satu menit.<br>Pilih <b>Lanjut</b>, gunakan ← → untuk berpindah, atau tekan Esc untuk melewati."], "兩個實驗部分": ["Two parts of the experiment", "Hai phần thí nghiệm", "Dua bagian percobaan"], "<b>第一部分</b>用排水法測沉體密度；<b>第二部分</b>用沉錘法測浮體（木塊）密度。<br>切換分頁時，兩邊的儀器狀態與數據都會保留。": ["<b>Part 1</b> uses water displacement for sinking objects. <b>Part 2</b> uses a sinker to measure a floating wooden block.<br>Both parts keep their apparatus settings and data when you switch tabs.", "<b>Phần 1</b> dùng phương pháp dời chỗ nước cho vật chìm. <b>Phần 2</b> dùng vật dìm để đo khối gỗ nổi.<br>Trạng thái dụng cụ và số liệu của cả hai phần được giữ lại khi chuyển thẻ.", "<b>Bagian 1</b> menggunakan perpindahan air untuk benda tenggelam. <b>Bagian 2</b> menggunakan pemberat untuk mengukur balok kayu terapung.<br>Pengaturan alat dan data kedua bagian tetap tersimpan saat berpindah tab."], "任務目標與記錄次數": ["Goal and record allowance", "Mục tiêu và số lượt ghi", "Tujuan dan batas pencatatan"], "這裡寫著本部分的任務。右側徽章是已記錄次數，<b>每部分最多 10 筆</b>，用完就會鎖定，記錄前請先確認讀數。": ["The task for this part appears here. The badge counts your records, with <b>10 records per part</b>. Controls lock at the limit, so check your readings before recording.", "Nhiệm vụ của phần này được hiển thị ở đây. Huy hiệu đếm số lượt ghi, tối đa <b>10 lượt cho mỗi phần</b>. Khi đạt giới hạn, các nút điều khiển bị khóa; hãy kiểm tra số chỉ trước khi ghi.", "ugas bagian ini ditampilkan di sini. Lencana menghitung catatan, maksimal <b>10 catatan per bagian</b>. Kontrol terkunci saat batas tercapai; periksa pembacaan sebelum mencatat."], "移動物體": ["Moving objects", "Di chuyển vật", "Memindahkan benda"], "物體一開始都在實驗桌面上。<br>💻 <b>電腦</b>：直接拖曳到電子秤或量杯。<br>📱 <b>平板／手機</b>：先點物體（出現黃色光圈），再點想放的區域。": ["Objects start on the lab bench.<br>💻 <b>Computer</b>: Drag an object to the balance or measuring beaker.<br>📱 <b>Tablet / phone</b>: Tap an object (a yellow ring appears), then tap its destination.", "Các vật ban đầu nằm trên bàn thí nghiệm.<br>💻 <b>Máy tính</b>: Kéo vật vào cân hoặc cốc đong.<br>📱 <b>Máy tính bảng / điện thoại</b>: Chạm vào vật (xuất hiện vòng vàng), rồi chạm vào nơi muốn đặt.", "Benda mula-mula berada di meja praktikum.<br>💻 <b>Komputer</b>: Seret benda ke neraca atau gelas ukur.<br>📱 <b>Tablet / ponsel</b>: Ketuk benda (muncul lingkaran kuning), lalu ketuk tempat tujuannya."], "電子秤：測質量 M": ["Balance: Measuring mass M", "Cân: Đo khối lượng M", "Neraca: Mengukur massa M"], "把物體放上秤盤即可讀出質量。<b>TARE</b> 會把目前讀數歸零，<b>OFF／ON</b> 切換電源。秤盤一次只放一個物體。": ["Place an object on the balance to read its mass. <b>TARE</b> sets the current reading to zero; <b>OFF / ON</b> controls the power. Place one object at a time on the balance.", "Đặt vật lên cân để đọc khối lượng. <b>TARE</b> đặt số chỉ hiện tại về 0; <b>OFF / ON</b> tắt / bật nguồn. Mỗi lần chỉ đặt một vật lên cân.", "Letakkan benda di neraca untuk membaca massanya. <b>TARE</b> menolkan pembacaan saat ini; <b>OFF / ON</b> mengatur daya. Letakkan satu benda setiap kali."], "量杯：測體積 V": ["Measuring beaker: Volume V", "Cốc đong: Đo thể tích V", "Gelas ukur: Mengukur volume V"], "用 <b>加水／倒水</b> 調整水量（每次 10 mL）。<br>放入物體<b>前</b>先讀水位 V₁，放入<b>後</b>再讀 V₂，兩者相減就是物體體積。": ["Use <b>Add water / Remove water</b> to change the water volume by 10 mL.<br>Read V₁ <b>before</b> immersing the object and V₂ <b>after</b>. The difference is the object's volume.", "Dùng <b>Thêm nước / Bớt nước</b> để thay đổi thể tích nước mỗi lần 10 mL.<br>Đọc V₁ <b>trước</b> khi nhúng vật và V₂ <b>sau</b> khi nhúng. Hiệu hai giá trị là thể tích vật.", "Gunakan <b>Tambah air / Kurangi air</b> untuk mengubah volume air sebesar 10 mL.<br>Baca V₁ <b>sebelum</b> benda dicelupkan dan V₂ <b>setelahnya</b>. Selisihnya adalah volume benda."], "浮體怎麼辦？沉錘法": ["Floating objects: The sinker method", "Vật nổi: Phương pháp dùng vật dìm", "Benda terapung: Metode pemberat"], "第二部分的木塊會浮在水面，無法直接量體積。那裡有一顆 <b>🔗 綁繩</b> 按鈕，可把木塊和鐵塊綁在一起沉入水中。": ["The wooden block in Part 2 floats, so you cannot measure its full volume directly. Use <b>🔗 Tie</b> to attach it to the iron block and submerge both.", "Khối gỗ ở Phần 2 nổi trên mặt nước nên không thể đo trực tiếp toàn bộ thể tích. Dùng <b>🔗 Buộc dây</b> để buộc nó vào khối sắt và nhúng chìm cả hai.", "Balok kayu di Bagian 2 terapung sehingga seluruh volumenya tidak dapat diukur langsung. Gunakan <b>🔗 Ikat</b> untuk mengikatnya ke balok besi dan menenggelamkan keduanya."], "填寫數據紀錄表": ["Completing the data table", "Điền bảng số liệu", "Mengisi tabel data"], "選擇「測量狀態」，填入讀到的數值；<b>體積 V 與密度 D 要自己計算</b>後填入，再按 <b>📥 記錄數據</b>。": ["Select the object or setup and enter your readings. <b>Calculate volume V and density D yourself</b>, enter the results, then select <b>📥 Record data</b>.", "Chọn vật hoặc cách bố trí rồi nhập số chỉ. <b>Tự tính thể tích V và khối lượng riêng D</b>, nhập kết quả rồi chọn <b>📥 Ghi số liệu</b>.", "Pilih benda atau susunan dan masukkan pembacaan. <b>Hitung sendiri volume V dan massa jenis D</b>, masukkan hasilnya, lalu pilih <b>📥 Catat data</b>."], "紀錄、匯出與清除": ["Records, export, and clearing", "Ghi, xuất và xóa dữ liệu", "Mencatat, mengekspor, dan menghapus"], "記錄會出現在下方表格。標題列右側可 <b>匯出 CSV</b> 或 <b>清除紀錄</b>（清除不會讓 10 次上限歸零）。": ["Records appear in the table below. Use the controls on the right of the heading to <b>export CSV</b> or <b>clear records</b>. Clearing does not restore the 10-record allowance.", "Số liệu xuất hiện trong bảng bên dưới. Dùng các nút bên phải tiêu đề để <b>xuất CSV</b> hoặc <b>xóa dữ liệu</b>. Xóa không khôi phục giới hạn 10 lượt ghi.", "Data muncul pada tabel di bawah. Gunakan kontrol di kanan judul untuk <b>mengekspor CSV</b> atau <b>menghapus data</b>. Penghapusan tidak memulihkan batas 10 catatan."], "準備好了！": ["Ready to begin!", "Sẵn sàng bắt đầu!", "Siap memulai!"], "之後想再看一次說明，隨時點這個 <b>❓ 操作說明</b> 按鈕。開始動手測量吧！": ["Select <b>❓ Instructions</b> whenever you want to see the tour again. Start measuring!", "Chọn <b>❓ Hướng dẫn</b> bất cứ khi nào muốn xem lại. Hãy bắt đầu đo!", "Pilih <b>❓ Petunjuk</b> kapan saja untuk mengulangi panduan. Mulailah mengukur!"], "兩階段比熱探究模擬實驗": ["Two-stage Specific Heat Investigation", "Mô phỏng tìm hiểu nhiệt dung riêng qua hai giai đoạn", "Simulasi Penyelidikan Kalor Jenis Dua Tahap"], "兩階段探究模擬實驗：比熱與火源供熱": ["Specific Heat and Heating Rate Laboratory", "Phòng thí nghiệm nhiệt dung riêng và công suất cấp nhiệt", "Laboratorium Kalor Jenis dan Laju Pemberian Kalor"], "階段一｜水：火源供熱校正": ["Stage 1 | Water: Calibrate the heat source", "Giai đoạn 1 | Nước: Hiệu chuẩn nguồn nhiệt", "Tahap 1 | Air: Kalibrasi sumber kalor"], "階段二｜水／甘油：比熱探究": ["Stage 2 | Water / Glycerin: Specific heat", "Giai đoạn 2 | Nước / Glycerin: Nhiệt dung riêng", "Tahap 2 | Air / Gliserin: Kalor jenis"], "階段一：水比熱模擬": ["Stage 1: Water heating simulation", "Giai đoạn 1: Mô phỏng đun nước", "Tahap 1: Simulasi pemanasan air"], "階段二：甘油比熱模擬": ["Stage 2: Glycerin specific heat simulation", "Giai đoạn 2: Mô phỏng nhiệt dung riêng của glycerin", "Tahap 2: Simulasi kalor jenis gliserin"], "階段二：水與甘油比熱模擬": ["Stage 2: Water and glycerin specific heat simulation", "Giai đoạn 2: Mô phỏng nhiệt dung riêng của nước và glycerin", "Tahap 2: Simulasi kalor jenis air dan gliserin"], "物理虛擬實驗室：液體比熱測定 - 數據追蹤版": ["Virtual Laboratory: Specific Heat Measurement", "Phòng thí nghiệm ảo: Đo nhiệt dung riêng", "Laboratorium Virtual: Pengukuran Kalor Jenis"], "進階比熱實驗：甘油測量 - 數據追蹤版": ["Advanced Laboratory: Glycerin Specific Heat", "Phòng thí nghiệm nâng cao: Nhiệt dung riêng của glycerin", "Laboratorium Lanjutan: Kalor Jenis Gliserin"], "物理虛擬實驗室：液體比熱測定": ["Virtual Laboratory: Specific Heat Measurement", "Phòng thí nghiệm ảo: Đo nhiệt dung riêng", "Laboratorium Virtual: Pengukuran Kalor Jenis"], "進階實驗：測量未知液體(甘油)比熱": ["Advanced Laboratory: Measure Glycerin's Specific Heat", "Thí nghiệm nâng cao: Đo nhiệt dung riêng của glycerin", "Percobaan lanjutan: Mengukur kalor jenis gliserin"], "Error: 圖表庫 (Recharts) 載入失敗，請檢查網路連線或稍後再試。": ["Error: The chart library (Recharts) could not load. Check your internet connection or try again later.", "Lỗi: Không thể tải thư viện biểu đồ (Recharts). Kiểm tra kết nối internet hoặc thử lại sau.", "Kesalahan: Pustaka grafik (Recharts) tidak dapat dimuat. Periksa koneksi internet atau coba lagi nanti."], "火源穩定供熱:": ["Steady heating rate:", "Công suất cấp nhiệt ổn định:", "Laju pemberian kalor tetap:"], "火源功率:": ["Heating rate:", "Công suất cấp nhiệt:", "Laju pemberian kalor:"], "(未知)": ["(unknown)", "(chưa biết)", "(belum diketahui)"], "水量質量 (m)": ["Water mass (m)", "Khối lượng nước (m)", "Massa air (m)"], "液體質量 (m)": ["Liquid mass (m)", "Khối lượng chất lỏng (m)", "Massa cairan (m)"], "器材設定": ["Apparatus settings", "Cài đặt dụng cụ", "Pengaturan alat"], "已加蓋 (ON)": ["Lid ON", "Có nắp (ON)", "Tutup terpasang (ON)"], "無蓋子 (OFF)": ["Lid OFF", "Không nắp (OFF)", "Tanpa tutup (OFF)"], "已加蓋 (Lid ON)": ["Lid ON", "Có nắp (ON)", "Tutup terpasang (ON)"], "無蓋子 (Lid OFF)": ["Lid OFF", "Không nắp (OFF)", "Tanpa tutup (OFF)"], "點火加熱": ["Start heating", "Bắt đầu đun", "Mulai memanaskan"], "暫停加熱": ["Pause heating", "Tạm dừng đun", "Jeda pemanasan"], "重置實驗": ["Reset experiment", "Đặt lại thí nghiệm", "Atur ulang percobaan"], "紀錄次數：": ["Records: ", "Số lượt ghi: ", "Jumlah catatan: "], "紀錄次數": ["Record count", "Số lượt ghi", "Jumlah catatan"], "目前 ": ["Recorded: ", "Đã ghi: ", "Tercatat: "], " 次 / 上限 ": [" / limit: ", " / giới hạn: ", " / batas: "], " 次": [" records", " lượt", " catatan"], "加熱時間 (t)": ["Heating time (t)", "Thời gian đun (t)", "Waktu pemanasan (t)"], "當前溫度 (T)": ["Current temperature (T)", "Nhiệt độ hiện tại (T)", "Suhu saat ini (T)"], "溫度-時間 關係圖": ["Temperature–time graph", "Đồ thị nhiệt độ–thời gian", "Grafik suhu–waktu"], "隱藏趨勢直線": ["Hide fitted line", "Ẩn đường hồi quy", "Sembunyikan garis regresi"], "顯示趨勢直線": ["Show fitted line", "Hiện đường hồi quy", "Tampilkan garis regresi"], "顯示水趨勢直線": ["Show water fitted line", "Hiện đường hồi quy của nước", "Tampilkan garis regresi air"], "隱藏水趨勢直線": ["Hide water fitted line", "Ẩn đường hồi quy của nước", "Sembunyikan garis regresi air"], "顯示甘油趨勢直線": ["Show glycerin fitted line", "Hiện đường hồi quy của glycerin", "Tampilkan garis regresi gliserin"], "隱藏甘油趨勢直線": ["Hide glycerin fitted line", "Ẩn đường hồi quy của glycerin", "Sembunyikan garis regresi gliserin"], "隱藏數據圖": ["Hide graph", "Ẩn đồ thị", "Sembunyikan grafik"], "顯示數據圖": ["Show graph", "Hiện đồ thị", "Tampilkan grafik"], "時間 t (s)": ["Time t (s)", "Thời gian t (s)", "Waktu t (s)"], "溫度 T (°C)": ["Temperature T (°C)", "Nhiệt độ T (°C)", "Suhu T (°C)"], "實測數據": ["Measured data", "Số liệu đo", "Data pengukuran"], "趨勢直線": ["fitted line", "đường hồi quy", "garis regresi"], "圖表已隱藏，紀錄數據後可點選顯示": ["Graph hidden. Record data, then select Show graph.", "Đồ thị đang ẩn. Ghi số liệu rồi chọn Hiện đồ thị.", "Grafik disembunyikan. Catat data, lalu pilih Tampilkan grafik."], "數據分析": ["Data analysis", "Phân tích số liệu", "Analisis data"], "數據斜率：": ["data slope: ", "độ dốc số liệu: ", "kemiringan data: "], "斜率：": ["Slope: ", "Độ dốc: ", "Kemiringan: "], "熱量公式：": ["Heat equation: ", "Công thức nhiệt lượng: ", "Persamaan kalor: "], "（ΔH：熱量、m：質量、s：比熱、ΔT：溫度變化）": ["(ΔH: heat; m: mass; s: specific heat; ΔT: temperature change)", "(ΔH: nhiệt lượng; m: khối lượng; s: nhiệt dung riêng; ΔT: độ biến thiên nhiệt độ)", "(ΔH: kalor; m: massa; s: kalor jenis; ΔT: perubahan suhu)"], "數據紀錄表": ["Data table", "Bảng số liệu", "Tabel data"], "已鎖定操作": ["Controls locked", "Đã khóa điều khiển", "Kontrol terkunci"], "請記錄至少 2 筆數據": ["Record at least 2 data points", "Ghi ít nhất 2 điểm số liệu", "Catat setidaknya 2 titik data"], "時間 (s)": ["Time (s)", "Thời gian (s)", "Waktu (s)"], "溫度 (°C)": ["Temperature (°C)", "Nhiệt độ (°C)", "Suhu (°C)"], "升溫 ΔT": ["Temperature rise ΔT", "Độ tăng nhiệt độ ΔT", "Kenaikan suhu ΔT"], "當前液體:": ["Current liquid:", "Chất lỏng hiện tại:", "Cairan saat ini:"], "選擇液體:": ["Select liquid:", "Chọn chất lỏng:", "Pilih cairan:"], "水 (Water)": ["Water", "Nước", "Air"], "甘油 (Glycerin)": ["Glycerin", "Glycerin", "Gliserin"], "水 (先前記錄)": ["Water (previous data)", "Nước (số liệu trước)", "Air (data sebelumnya)"], "甘油 (先前記錄)": ["Glycerin (previous data)", "Glycerin (số liệu trước)", "Gliserin (data sebelumnya)"], "水 (實測)": ["Water (measured)", "Nước (số liệu đo)", "Air (pengukuran)"], "甘油 (實測)": ["Glycerin (measured)", "Glycerin (số liệu đo)", "Gliserin (pengukuran)"], "水 趨勢直線": ["Water fitted line", "Đường hồi quy của nước", "Garis regresi air"], "甘油 趨勢直線": ["Glycerin fitted line", "Đường hồi quy của glycerin", "Garis regresi gliserin"], "切換液體不會清空數據": ["Switching liquids keeps the data", "Chuyển chất lỏng không xóa số liệu", "Beralih cairan tidak menghapus data"], "① 切換階段": ["① Switch stages", "① Chuyển giai đoạn", "① Beralih tahap"], "② 設定液體與質量": ["② Set the liquid and mass", "② Chọn chất lỏng và khối lượng", "② Atur cairan dan massa"], "② 設定質量": ["② Set the mass", "② Đặt khối lượng", "② Atur massa"], "③ 加熱與紀錄": ["③ Heat and record", "③ Đun và ghi số liệu", "③ Panaskan dan catat"], "④ 圖表與數據": ["④ Graphs and data", "④ Đồ thị và số liệu", "④ Grafik dan data"], "⑤ 隨時重看": ["⑤ Replay at any time", "⑤ Xem lại bất cứ lúc nào", "⑤ Ulangi kapan saja"], "點上方分頁切換<b>階段一／階段二</b>，兩邊數據各自保留。<br><span style=\"color:#94a3b8;font-size:12px\">← → 換頁・Esc 略過</span>": ["Use the tabs to switch between <b>Stage 1 / Stage 2</b>. Each stage keeps its own data.<br><span style=\"color:#94a3b8;font-size:12px\">← → Navigate · Esc Skip</span>", "Dùng các thẻ để chuyển giữa <b>Giai đoạn 1 / Giai đoạn 2</b>. Mỗi giai đoạn giữ số liệu riêng.<br><span style=\"color:#94a3b8;font-size:12px\">← → Chuyển bước · Esc Bỏ qua</span>", "Gunakan tab untuk beralih antara <b>Tahap 1 / Tahap 2</b>. Data tiap tahap tetap tersimpan.<br><span style=\"color:#94a3b8;font-size:12px\">← → Berpindah · Esc Lewati</span>"], "拖曳滑桿設定質量 m。<br>加熱中鎖定，<b>暫停後</b>才能改。": ["Drag the slider to set mass m.<br>It is locked during heating; <b>pause</b> to change it.", "Kéo thanh trượt để đặt khối lượng m.<br>Thanh trượt bị khóa khi đun; hãy <b>tạm dừng</b> để thay đổi.", "Seret penggeser untuk mengatur massa m.<br>Penggeser terkunci saat pemanasan; <b>jeda</b> untuk mengubahnya."], "點選<b>水／甘油</b>，": ["Select <b>water / glycerin</b>, then ", "Chọn <b>nước / glycerin</b>, rồi ", "Pilih <b>air / gliserin</b>, lalu "], "點<b>顯示數據圖</b>看 T－t 圖；2 筆以上可點<b>顯示趨勢直線</b>讀斜率。下方為數據紀錄表。": ["Select <b>Show graph</b> to view the T–t graph. With at least two points, select <b>Show fitted line</b> to read the slope. The data table is below.", "Chọn <b>Hiện đồ thị</b> để xem đồ thị T–t. Khi có ít nhất hai điểm, chọn <b>Hiện đường hồi quy</b> để đọc độ dốc. Bảng số liệu ở bên dưới.", "Pilih <b>Tampilkan grafik</b> untuk melihat grafik T–t. Setelah ada setidaknya dua titik, pilih <b>Tampilkan garis regresi</b> untuk membaca kemiringan. Tabel data berada di bawah."], "點 <b>❓ 操作說明</b> 可再看一次。": ["Select <b>❓ Instructions</b> to replay the tour.", "Chọn <b>❓ Hướng dẫn</b> để xem lại.", "Pilih <b>❓ Petunjuk</b> untuk mengulangi panduan."], "<b>▶ 點火加熱</b>／<b>⏸ 暫停加熱</b>（暫停後會自然降溫）<br><b>💾 紀錄數據</b>：記下當下 t、T，上限 <b>": ["<b>▶ Start heating</b> / <b>⏸ Pause heating</b> (the liquid cools naturally while paused)<br><b>💾 Record data</b>: Save the current t and T, up to <b>", "<b>▶ Bắt đầu đun</b> / <b>⏸ Tạm dừng đun</b> (chất lỏng nguội tự nhiên khi tạm dừng)<br><b>💾 Ghi số liệu</b>: Lưu t và T hiện tại, tối đa <b>", "<b>▶ Mulai memanaskan</b> / <b>⏸ Jeda pemanasan</b> (cairan mendingin secara alami saat dijeda)<br><b>💾 Catat data</b>: Simpan t dan T saat ini, maksimal <b>"], " 次</b><br><b>↺ 重置</b>：歸零重來，<b>不歸還次數</b>": [" records</b><br><b>↺ Reset</b>: Start again; <b>the record allowance is not restored</b>.", " lượt</b><br><b>↺ Đặt lại</b>: Bắt đầu lại; <b>không khôi phục số lượt ghi</b>.", " catatan</b><br><b>↺ Atur ulang</b>: Mulai kembali; <b>batas pencatatan tidak dipulihkan</b>."], "｜水 ": [" | Water: ", " | Nước: ", " | Air: "], " 筆・甘油 ": [" points · Glycerin: ", " điểm · Glycerin: ", " titik · Gliserin: "], " 筆｜": [" points | ", " điểm | ", " titik | "], "甘油": ["Glycerin", "Glycerin", "Gliserin"], "水": ["Water", "Nước", "Air"], "隱藏": ["Hide ", "Ẩn ", "Sembunyikan "], "顯示": ["Show ", "Hiện ", "Tampilkan "]};
+  const inner = false;
+  const locales = ['en', 'vi', 'id'];
+  const keys = Object.keys(catalog).sort((a, b) => b.length - a.length);
+  const originals = new WeakMap();
+  let language = 'en';
+  try {
+    const requested = new URLSearchParams(location.search).get('lang');
+    const inherited = inner && window.parent.AisiI18n && window.parent.AisiI18n.language;
+    language = inherited || requested || 'en';
+  } catch (_) {}
+  if (!locales.includes(language)) language = 'en';
+
+  function translate(text) {
+    let result = String(text);
+    const column = locales.indexOf(language);
+    for (const key of keys) {
+      if (result.includes(key)) result = result.split(key).join(catalog[key][column]);
+    }
+    return result;
+  }
+  function update(owner, key, read, write) {
+    const current = read();
+    let values = originals.get(owner);
+    if (!values) { values = Object.create(null); originals.set(owner, values); }
+    let entry = values[key];
+    if (!entry || current !== entry.last) entry = { raw: current, last: current };
+    const next = translate(entry.raw);
+    entry.last = next;
+    values[key] = entry;
+    if (current !== next) write(next);
+  }
+  function patch(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest('script,style,textarea,#aisi-language-bar,#tour-text')) return;
+      update(node, 'text', () => node.nodeValue, v => { node.nodeValue = v; });
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_NODE) return;
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      if (node.matches('script,style,textarea,#aisi-language-bar')) return;
+      if (node.id === 'tour-text') {
+        update(node, 'html', () => node.innerHTML, v => { node.innerHTML = v; });
+        return;
+      }
+      for (const attr of ['title', 'placeholder', 'aria-label']) {
+        if (node.hasAttribute(attr)) update(node, attr, () => node.getAttribute(attr), v => node.setAttribute(attr, v));
+      }
+    }
+    for (const child of [...node.childNodes]) patch(child);
+  }
+  function syncFrames() {
+    for (const frame of document.querySelectorAll('iframe')) {
+      try { if (frame.contentWindow.AisiI18n) frame.contentWindow.AisiI18n.setLanguage(language); } catch (_) {}
+    }
+  }
+  function setLanguage(next) {
+    if (!locales.includes(next)) return;
+    language = next;
+    document.documentElement.lang = language;
+    patch(document.documentElement);
+    const select = document.getElementById('aisi-language');
+    if (select) select.value = language;
+    syncFrames();
+  }
+  window.AisiI18n = { get language() { return language; }, setLanguage, translate };
+  document.documentElement.lang = language;
+
+  function init() {
+    if (!inner) {
+      const bar = document.createElement('div');
+      bar.id = 'aisi-language-bar';
+      bar.innerHTML = '<label for="aisi-language">Language / Ngôn ngữ / Bahasa</label><select id="aisi-language" aria-label="Language / Ngôn ngữ / Bahasa"><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="id">Bahasa Indonesia</option></select>';
+      document.body.prepend(bar);
+      const select = bar.querySelector('select');
+      select.value = language;
+      select.addEventListener('change', () => setLanguage(select.value));
+      bar.addEventListener('keydown', event => event.stopPropagation());
+      for (const frame of document.querySelectorAll('iframe')) frame.addEventListener('load', syncFrames);
+    }
+    patch(document.documentElement);
+    new MutationObserver(records => {
+      const pending = new Set();
+      for (const record of records) {
+        const element = record.target.nodeType === Node.TEXT_NODE ? record.target.parentElement : record.target;
+        const tour = element && element.closest && element.closest('#tour-text');
+        if (tour) { pending.add(tour); continue; }
+        if (record.type === 'childList') {
+          for (const node of record.addedNodes) pending.add(node);
+        } else pending.add(record.target);
+      }
+      for (const node of pending) if (node.isConnected) patch(node);
+    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title', 'placeholder', 'aria-label'] });
+    syncFrames();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  else init();
+})();
+</script>
+</head>
+<body>
+
+    <div id="root"></div>
+
+    <script>
+        // ============================================================
+        // 1. TaskInteractionData Logger
+        //    平台規格：localStorage key = "TaskInteractionData"
+        //    （studentTask.js 於學生提交時讀取，交給 AI 助教做情境感知回饋）
+        //
+        //    結構：meta（模擬識別）／summary（依模擬部分分群的狀態快照）／events（事件流）
+        //    events 依規格為 { timestamp, action, details }，研究欄位放在 details 內：
+        //      seq       — 全域流水號（嚴格遞增，供排序與 lag-sequential 分析）
+        //      sessionId — 本次開頁的工作階段 ID
+        //      tRelMs    — 相對 session 開始的毫秒數
+        //      tab       — sinking / floating / global
+        //      simPart   — P1_sinking_density / P2_floating_density / GLOBAL（分析主要分群鍵）
+        //      partNo    — 1 / 2 / 0
+        //      visitNo   — 第幾次造訪該部分（可把歷程切成探究片段）
+        //      partSeq   — 該部分內部的獨立事件序號
+        //      category  — NAV 導覽｜MANIP 儀器操作｜MEASURE 讀值｜DATA 數據行為
+        //                  ｜EXPORT 產出｜INVALID 無效嘗試｜SYS 系統
+        //      apparatus — 動作「後」該部分的儀器狀態快照（狀態由本檔自行管理，
+        //                  一律先更新狀態再落 log，故與折射實驗室的 params 語意一致）
+        //
+        //    註：兩部分共用同一套實驗骨架，動作名稱刻意不加分頁前綴，
+        //        才能直接比較「同一動作在第一、二部分的出現頻率」；歸屬一律靠 simPart。
+        // ============================================================
+        const STORAGE_KEY = "TaskInteractionData";
+        const TID_CFG = {
+            simId: 'density_combined_lab',
+            simTitle: '密度測量綜合模擬（排水法／沉錘法）',
+            schema: 'tid_v1',
+            maxEvents: 500,           // 依平台建議設上限，超過以 FIFO 清理
+            keepAcrossReload: true    // 重整頁面時延續同一份紀錄
+        };
+        const TAB_META = {
+            sinking:  { part: 1, id: 'P1_sinking_density',  title: '第一部分：沉體密度（排水法）' },
+            floating: { part: 2, id: 'P2_floating_density', title: '第二部分：浮體密度（沉錘法）' },
+            global:   { part: 0, id: 'GLOBAL',              title: '全域：系統與分頁導覽（不屬於任何模擬）' }
+        };
+        const TABS = ['sinking', 'floating'];
+        const RECORD_LIMIT = 10;   // 每部分的記錄上限（達上限即鎖定該部分）
+
+        const SESSION_ID = "S" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const T0 = Date.now();
+
+        let interactionData = [];     // 事件流
+        let seqCounter = 0;
+        const tabStats = {
+            sinking:  { visits: 0, dwellMs: 0, manipCount: 0, invalidCount: 0 },
+            floating: { visits: 0, dwellMs: 0, manipCount: 0, invalidCount: 0 }
+        };
+        const tabSeq   = { sinking: 0, floating: 0, global: 0 };    // 各部分自己的事件流水號
+        const catCount = { sinking: {}, floating: {}, global: {} }; // 各部分的事件類別次數
+        const labs = {};              // 兩部分的實驗狀態（Vanilla 版可直接讀取，無需回報機制）
+        let activeTab = 'sinking';
+        let tabEnterAt = Date.now();
+
+        function loadFromStorage() {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (!stored) return false;
+            try {
+                const parsed = JSON.parse(stored);
+                const prev = Array.isArray(parsed) ? parsed : (parsed && parsed.events);
+                if (TID_CFG.keepAcrossReload && Array.isArray(prev)) {
+                    interactionData = prev;
+                    seqCounter = prev.length;
+                    return prev.length > 0;
+                }
+            } catch (e) { interactionData = []; seqCounter = 0; }
+            return false;
+        }
+
+        // 精簡儀器狀態（不含 records 陣列，避免每筆事件都塞整張表）
+        function apparatusState(tab) {
+            const L = labs[tab];
+            if (!L) return null;
+            return {
+                waterVolumeMl: +L.baseWaterVolume.toFixed(1),
+                balanceOn: L.isBalanceOn,
+                tareOffsetG: +L.tareOffset.toFixed(1),
+                tied: L.config.allowTie ? L.isTied : null,
+                objectLocations: Object.assign({}, L.location),
+                recordCount: L.records.length,
+                locked: L.records.length >= RECORD_LIMIT
+            };
+        }
+
+        const Logger = {
+            init() {
+                const resumed = loadFromStorage();
+                tabStats.sinking.visits = 1;     // 開頁預設停在第一部分
+                this.log('global', 'SYS', resumed ? 'SESSION_RESUME' : 'SESSION_START', {
+                    simId: TID_CFG.simId,
+                    priorEvents: interactionData.length,
+                    viewport: window.innerWidth + 'x' + window.innerHeight,
+                    ua: navigator.userAgent.slice(0, 80)
+                });
+            },
+            log(tab, category, action, details = {}) {
+                const now = Date.now();
+                const meta = TAB_META[tab] || TAB_META.global;
+                tabSeq[tab] = (tabSeq[tab] || 0) + 1;
+                catCount[tab] = catCount[tab] || {};
+                catCount[tab][category] = (catCount[tab][category] || 0) + 1;
+                if (tabStats[tab]) {
+                    if (category === 'MANIP') tabStats[tab].manipCount++;
+                    if (category === 'INVALID') tabStats[tab].invalidCount++;
+                }
+                interactionData.push({
+                    timestamp: new Date(now).toISOString(),
+                    action,
+                    details: Object.assign({
+                        seq: ++seqCounter,
+                        sessionId: SESSION_ID,
+                        tRelMs: now - T0,
+                        // ↓ 事件歸屬：四個欄位共同鎖定「哪個模擬部分、第幾次進去、該部分第幾步」
+                        tab,
+                        simPart: meta.id,
+                        partNo: meta.part,
+                        visitNo: tabStats[tab] ? tabStats[tab].visits : null,
+                        partSeq: tabSeq[tab],
+                        category,
+                        apparatus: apparatusState(tab)
+                    }, details)
+                });
+                while (interactionData.length > TID_CFG.maxEvents) interactionData.shift();
+                this.persist();
+            },
+            switchTab(from, to) {
+                const now = Date.now();
+                const dwell = now - tabEnterAt;
+                if (tabStats[from]) tabStats[from].dwellMs += dwell;
+                tabEnterAt = now;
+                if (tabStats[to]) tabStats[to].visits++;
+                this.log('global', 'NAV', 'NAV_SWITCH_TAB', {
+                    from, to,
+                    fromPart: (TAB_META[from] || TAB_META.global).id,
+                    toPart:   (TAB_META[to]   || TAB_META.global).id,
+                    toVisitNo: tabStats[to] ? tabStats[to].visits : null,
+                    prevTabDwellMs: dwell,
+                    prevTabDwellTotalMs: tabStats[from] ? tabStats[from].dwellMs : null
+                });
+            },
+            // 摘要依「模擬部分」分群，AI 助教與研究分析都能直接對應到第幾部分
+            summary() {
+                const now = Date.now();
+                const parts = {};
+                for (const tab of TABS) {
+                    const m = TAB_META[tab], st = tabStats[tab], L = labs[tab];
+                    parts[m.id] = {
+                        partNo: m.part,
+                        tab,
+                        title: m.title,
+                        visited: st.visits > 0,
+                        visits: st.visits,
+                        dwellMs: st.dwellMs + (activeTab === tab ? now - tabEnterAt : 0),
+                        manipCount: st.manipCount,
+                        invalidCount: st.invalidCount,
+                        eventCount: tabSeq[tab] || 0,
+                        eventsByCategory: Object.assign({}, catCount[tab]),
+                        apparatus: apparatusState(tab),                  // 目前儀器狀態
+                        records: L ? L.records.map(r => ({               // 學生記下的數據表
+                            objectName: r.objectName, mass_g: r.mass,
+                            V1_mL: r.initialVolume, V2_mL: r.finalVolume,
+                            V_cm3: r.calcVolume, density_g_cm3: r.density
+                        })) : [],
+                        recordCount: L ? L.records.length : 0,
+                        recordLimit: RECORD_LIMIT,
+                        locked: L ? L.records.length >= RECORD_LIMIT : false
+                    };
+                }
+                return {
+                    currentTab: activeTab,
+                    currentPart: (TAB_META[activeTab] || TAB_META.global).id,
+                    parts,
+                    globalEventCount: tabSeq.global || 0,
+                    totalEvents: interactionData.length,
+                    lastSaved: new Date().toISOString()
+                };
+            },
+            persist() {
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                        meta: {
+                            simId: TID_CFG.simId, simTitle: TID_CFG.simTitle, schema: TID_CFG.schema,
+                            sessionId: SESSION_ID, startedAt: new Date(T0).toISOString()
+                        },
+                        summary: this.summary(),
+                        events: interactionData
+                    }));
+                } catch (e) { /* 配額滿或隱私模式：靜默失敗，不影響模擬操作 */ }
+            }
+        };
+
+        // 平台／教師可呼叫：清除本次任務的互動紀錄
+        function clearHistory() {
+            interactionData = [];
+            seqCounter = 0;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
+        }
+        window.clearTaskInteractionData = clearHistory;
+
+        // ============================================================
+        // 2. 共用工具：圖示、跳出視窗、HTML 逸出
+        // ============================================================
+        const ICONS = {
+            alertCircle: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+            trash2: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
+            download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+            beaker: '<path d="M4.5 3h15"/><path d="M6 3v16a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3"/><path d="M6 14h12"/>',
+            scale: '<path d="M16 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1z"/><path d="M2 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+            pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+            hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>'
+        };
+        function icon(name, size = 18, cls = '') {
+            return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
+        }
+        function esc(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+                ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        // --- 自製 Dialog（alert / confirm）：全站共用一個 ---
+        let dialogConfirmCb = null;
+        function showAlert(title, message) { openDialog('alert', title, message, null); }
+        function showConfirm(title, message, onConfirm) { openDialog('confirm', title, message, onConfirm); }
+        function openDialog(type, title, message, onConfirm) {
+            dialogConfirmCb = onConfirm;
+            const d = document.getElementById('dialog');
+            document.getElementById('dialog-title').textContent = title;
+            document.getElementById('dialog-msg').textContent = message;
+            document.getElementById('dialog-cancel').classList.toggle('hidden', type !== 'confirm');
+            document.getElementById('dialog-ok').textContent = type === 'confirm' ? '確定' : '我知道了';
+            d.dataset.type = type;
+            d.classList.remove('hidden');
+        }
+        function closeDialog() {
+            document.getElementById('dialog').classList.add('hidden');
+            dialogConfirmCb = null;
+        }
+
+        // ============================================================
+        // 3. 兩部分的實驗設定
+        // ============================================================
+        const SINKING_CONFIG = {
+            title: '第一部分：沉體密度測量',
+            task: '目標：用電子秤與排水法，分別測出不規則沉體 A、B 的密度。',
+            emoji: '🧪',
+            maxWater: 120, maxBaseWater: 90,
+            ticks: [100, 80, 60, 40, 20],
+            allowTie: false,
+            objects: [
+                { id: 'A', label: 'A', name: '沉體 A', type: 'sinker', mass: 45.0,  volume: 15.0, color: 'bg-stone-500', shape: 'rounded-[40%_60%_70%_30%/40%_50%_60%_50%]', size: 'w-9 h-9',  text: 'text-white' },
+                { id: 'B', label: 'B', name: '沉體 B', type: 'sinker', mass: 112.0, volume: 40.0, color: 'bg-slate-700', shape: 'rounded-[60%_40%_30%_70%/50%_60%_40%_50%]', size: 'w-12 h-12', text: 'text-white' }
+            ],
+            formOptions: [
+                { value: '沉體 A', label: '沉體 A' },
+                { value: '沉體 B', label: '沉體 B' }
+            ]
+        };
+
+        const FLOATING_CONFIG = {
+            title: '第二部分：浮體密度測量（沉錘法）',
+            task: '目標：木塊會浮！想辦法（提示：綁上鐵塊）測出木塊的密度。',
+            emoji: '🪵',
+            maxWater: 150, maxBaseWater: 100,
+            ticks: [140, 120, 100, 80, 60, 40, 20],
+            allowTie: true,
+            objects: [
+                { id: 'floater', label: '木塊', name: '木塊(浮體)', type: 'floater', mass: 20.0, volume: 40.0, color: 'bg-amber-700', shape: 'rounded-md', size: 'w-12 h-10', text: 'text-white' },
+                { id: 'sinker',  label: '鐵塊', name: '鐵塊(沉體)', type: 'sinker',  mass: 78.0, volume: 10.0, color: 'bg-slate-700', shape: 'rounded-sm', size: 'w-9 h-9',  text: 'text-white' }
+            ],
+            formOptions: [
+                { value: '單測木塊', label: '單測木塊 (浮體)' },
+                { value: '單測鐵塊', label: '單測鐵塊 (沉體)' },
+                { value: '兩者綁定', label: '木塊與鐵塊綁定' }
+            ]
+        };
+
+        // ============================================================
+        // 4. 密度實驗核心（沉體 / 浮體 共用一套骨架，用 config 切換）
+        //    互動方式雙軌：(a) 桌機拖曳 drag & drop  (b) 觸控 tap-to-move
+        //    渲染策略：骨架只建一次，之後只更新會變的部分；
+        //             表單輸入框不參與重繪，故打字不會失焦。
+        // ============================================================
+        const FORM_FIELDS = [
+            { label: '質量 M(g)',    name: 'mass',          ph: '電子秤讀數', step: '0.1' },
+            { label: '原水量 V₁(mL)', name: 'initialVolume', ph: '放入前讀數', step: '0.1' },
+            { label: '後水量 V₂(mL)', name: 'finalVolume',   ph: '放入後讀數', step: '0.1' },
+            { label: '體積 V(cm³)',  name: 'calcVolume',    ph: 'V₂ − V₁',   step: '0.1', bg: 'bg-blue-50' }
+        ];
+
+        function createLab(config, tabKey, accent) {
+            const L = {
+                config, tabKey, accent,
+                location: {},                 // 每個物體所在區域：table / balance / beaker
+                isTied: false,                // 僅浮體實驗使用
+                baseWaterVolume: 50.0,
+                isBalanceOn: true,
+                tareOffset: 0,
+                selectedObj: null,            // tap-to-move 選取中的物體
+                records: [],
+                lockLogged: false             // 達上限只記一次
+            };
+            config.objects.forEach(o => L.location[o.id] = 'table');
+            labs[tabKey] = L;
+
+            const k = tabKey;
+            const $ = id => document.getElementById(k + '-' + id);
+            const isLocked = () => L.records.length >= RECORD_LIMIT;
+
+            // ---- 物理計算 ----
+            function rawMass() {
+                return config.objects.reduce((sum, o) => L.location[o.id] === 'balance' ? sum + o.mass : sum, 0);
+            }
+            function displacement() {
+                if (L.baseWaterVolume <= 0) return 0;
+                let d = 0;
+                config.objects.forEach(o => {
+                    if (L.location[o.id] !== 'beaker') return;
+                    if (o.type === 'floater') {
+                        const sinkerInBeaker = config.objects.some(s => s.type === 'sinker' && L.location[s.id] === 'beaker');
+                        // 綁定且沉體同在杯中 → 完全沒入；否則浮體依阿基米德排開等重的水
+                        d += (config.allowTie && L.isTied && sinkerInBeaker) ? o.volume : o.mass;
+                    } else {
+                        d += o.volume;
+                    }
+                });
+                // 陷阱：水太少無法完全沒入 → 產生系統性讀值誤差
+                if (L.baseWaterVolume < 20 && d > 0) d *= 0.6;
+                return d;
+            }
+            function currentWaterVolume() { return L.baseWaterVolume + displacement(); }
+            function waterHeightPercent() { return (currentWaterVolume() / config.maxWater) * 100; }
+
+            // ---- 骨架 HTML（只建一次） ----
+            function skeleton() {
+                const tickRows = config.ticks.map(t =>
+                    `<div class="flex items-center w-full">
+                        <div class="h-px bg-gray-400 w-3 md:w-5"></div>
+                        <span class="text-[9px] text-gray-500 ml-0.5">${t}</span>
+                    </div>`).join('');
+
+                const formRows = FORM_FIELDS.map(f =>
+                    `<div class="flex items-center gap-2">
+                        <label class="w-24 text-[13px] font-medium text-slate-600 flex-shrink-0">${f.label}</label>
+                        <input type="number" step="${f.step}" data-field="${f.name}" id="${k}-f-${f.name}"
+                            placeholder="${f.ph}"
+                            class="lab-input flex-1 min-w-0 p-1.5 border border-slate-300 rounded font-mono text-[14px] focus:ring-2 focus:ring-blue-400 outline-none ${f.bg || 'bg-white'}">
+                    </div>`).join('');
+
+                const options = config.formOptions.map(op =>
+                    `<option value="${esc(op.value)}">${esc(op.label)}</option>`).join('');
+
+                return `
+                <div class="h-full p-2 md:p-3 grid gap-3 min-h-0" style="grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);">
+
+                    <!-- ===== 左側：儀器模擬區 ===== -->
+                    <div class="flex flex-col gap-2 min-h-0">
+                        <!-- 任務說明 + 記錄徽章 -->
+                        <div class="bg-white px-3 py-2 rounded-xl shadow-sm border border-slate-200 flex items-center gap-2 flex-shrink-0 relative">
+                            <div id="${k}-lockTag" class="hidden absolute -top-2 right-4 bg-red-500 text-white text-[12px] px-2 py-0.5 rounded-full shadow-md font-bold animate-pulse">已達 ${RECORD_LIMIT} 次上限</div>
+                            <span class="text-[20px]">${config.emoji}</span>
+                            <div class="min-w-0">
+                                <div class="font-bold text-slate-800 text-[16px] truncate">${esc(config.title)}</div>
+                                <div class="text-[13px] text-slate-500 truncate">${esc(config.task)}</div>
+                            </div>
+                            <span id="${k}-badge" class="ml-auto px-3 py-1 rounded-lg font-extrabold text-[18px] border whitespace-nowrap transition-all duration-200 bg-slate-100 text-slate-700 border-slate-200">
+                                已記錄 0/${RECORD_LIMIT}
+                            </span>
+                        </div>
+
+                        <!-- 儀器區（電子秤 | 量杯） -->
+                        <div class="bg-white rounded-xl shadow-sm border border-slate-200 flex-1 min-h-0 flex relative overflow-hidden">
+                            <!-- 電子秤 -->
+                            <div class="w-1/2 flex flex-col items-center justify-end pb-4 border-r border-slate-100 relative" data-zone="balance">
+                                <div class="absolute top-2 text-[14px] font-bold text-slate-600 bg-slate-100 px-3 py-0.5 rounded-full flex items-center gap-1">
+                                    ${icon('scale', 12)} 電子秤
+                                </div>
+                                <div class="relative flex flex-col items-center">
+                                    <div class="w-28 md:w-36 h-7 bg-gray-300 rounded-t-full border-2 border-gray-400 relative flex justify-center items-end">
+                                        <div id="${k}-objs-balance" class="absolute inset-0"></div>
+                                    </div>
+                                    <div class="w-36 md:w-44 h-20 bg-gray-200 border-2 border-gray-400 rounded-b-lg shadow-inner flex items-center justify-center flex-col relative z-30">
+                                        <div id="${k}-display" class="border-2 border-gray-500 w-[85%] h-10 rounded flex items-center justify-end px-2 shadow-inner font-mono text-[20px] md:text-[22px] font-bold bg-green-100 text-gray-800"></div>
+                                        <div class="text-[12px] text-gray-500 mt-1.5 flex gap-3">
+                                            <button id="${k}-tare" class="btn-tap bg-gray-300 px-2 py-0.5 rounded shadow active:bg-gray-400 font-bold">TARE</button>
+                                            <button id="${k}-power" class="btn-tap px-2 py-0.5 rounded shadow text-white font-bold bg-red-500 active:bg-red-600">OFF</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="mt-2 text-[12px] text-slate-400">拖曳 / 點選後點此區放上秤盤</div>
+                            </div>
+
+                            <!-- 量杯 -->
+                            <div class="w-1/2 flex flex-col items-center justify-end pb-4 relative" data-zone="beaker">
+                                <div class="absolute top-2 text-[14px] font-bold text-blue-800 bg-blue-50 border border-blue-200 px-3 py-0.5 rounded-full flex items-center gap-1">
+                                    ${icon('beaker', 12)} 量杯 (${config.maxWater} mL)
+                                </div>
+                                <div class="flex gap-2 mb-3">
+                                    <button id="${k}-addWater" class="btn-tap bg-blue-500 text-white px-3 py-1 rounded-lg shadow active:bg-blue-600 text-[13px] font-bold disabled:opacity-40">➕ 加水</button>
+                                    <button id="${k}-removeWater" class="btn-tap bg-blue-100 text-blue-900 px-3 py-1 rounded-lg shadow active:bg-blue-200 text-[13px] font-bold disabled:opacity-40">➖ 倒水</button>
+                                </div>
+                                <div class="relative w-20 md:w-28 flex-1 max-h-56 border-l-4 border-r-4 border-b-4 border-gray-300 rounded-b-xl bg-blue-50/20 overflow-hidden flex flex-col justify-end">
+                                    <div class="absolute inset-0 z-0 flex flex-col justify-between py-2 pointer-events-none">${tickRows}</div>
+                                    <div id="${k}-water" class="bg-blue-400/50 w-full water-transition relative z-0" style="height:0%">
+                                        <div class="absolute top-0 left-0 w-full h-1 bg-blue-300/80"></div>
+                                    </div>
+                                    <div id="${k}-objs-beaker" class="absolute inset-0"></div>
+                                </div>
+                                <div class="mt-2 text-[12px] text-slate-500 bg-white/80 px-2 py-0.5 rounded">
+                                    目前讀數：<span id="${k}-reading" class="font-bold text-blue-600 text-[16px]">---</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 桌面 + 綁繩控制 -->
+                        <div class="flex-shrink-0 flex flex-col gap-1.5">
+                            ${config.allowTie ? `<button id="${k}-tieBtn" class="btn-tap self-center px-5 py-1.5 rounded-full font-bold text-[14px] shadow-sm transition-all active:scale-95 flex items-center gap-2 border-2 disabled:opacity-40 bg-emerald-50 text-emerald-700 border-emerald-200 active:bg-emerald-100">🔗 用繩子將兩者綁定（沉錘法）</button>` : ''}
+                            <div class="h-20 md:h-24 p-2 bg-amber-900/10 rounded-xl border-2 border-dashed border-amber-800/30 relative" data-zone="table">
+                                <div class="absolute top-1.5 left-3 text-amber-800/50 font-bold text-[12px] flex items-center gap-1">
+                                    ${icon('hand', 11)} 實驗桌面（拖曳或點選物體移動）
+                                </div>
+                                <div class="relative w-full h-full">
+                                    <div id="${k}-objs-table" class="absolute inset-0"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ===== 右側：數據紀錄區 ===== -->
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col min-h-0 overflow-hidden">
+                        <div class="${accent.headerBg} text-white px-3 py-2 flex items-center gap-2 flex-shrink-0">
+                            ${icon('pencil', 15)}
+                            <h3 class="font-bold text-[16px]">實驗數據紀錄表</h3>
+                            <div class="ml-auto flex gap-1">
+                                <button id="${k}-export" class="btn-tap p-1.5 rounded active:bg-white/20 disabled:opacity-30" title="匯出紀錄 CSV">${icon('download', 15)}</button>
+                                <button id="${k}-clear" class="btn-tap p-1.5 rounded active:bg-white/20 disabled:opacity-30" title="清除紀錄">${icon('trash2', 15)}</button>
+                            </div>
+                        </div>
+
+                        <div class="scroll-area flex-1 min-h-0 p-2.5 flex flex-col gap-2.5">
+                            <!-- 輸入表單 -->
+                            <div id="${k}-formBox" class="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-1.5 relative">
+                                <div class="flex items-center gap-2">
+                                    <label class="w-24 text-[13px] font-medium text-slate-600 flex-shrink-0">測量狀態</label>
+                                    <select data-field="objectName" id="${k}-f-objectName"
+                                        class="lab-input flex-1 min-w-0 p-1.5 border border-slate-300 rounded bg-white text-[14px]">${options}</select>
+                                </div>
+                                ${formRows}
+                                <div class="flex items-center gap-2 pt-1.5 border-t border-slate-300">
+                                    <label class="w-24 text-[13px] font-bold text-slate-800 flex-shrink-0">密度 D</label>
+                                    <input type="number" step="0.01" data-field="density" id="${k}-f-density" placeholder="M ÷ V"
+                                        class="lab-input flex-1 min-w-0 p-1.5 border-2 border-amber-300 rounded font-mono font-bold text-amber-800 bg-amber-50 text-[14px] focus:ring-2 focus:ring-amber-500 outline-none">
+                                    <span class="text-[12px] text-slate-500 font-bold flex-shrink-0">g/cm³</span>
+                                </div>
+                                <button id="${k}-record" class="btn-tap w-full mt-1.5 py-2 rounded-lg text-[14px] font-bold shadow-sm transition-all disabled:cursor-not-allowed ${accent.recordBtn} text-white">📥 記錄數據</button>
+                            </div>
+
+                            <!-- 歷史紀錄 -->
+                            <div class="border border-slate-200 rounded-lg flex-1 min-h-[120px] overflow-hidden flex flex-col">
+                                <div class="overflow-x-auto scroll-area flex-1">
+                                    <table class="w-full text-left text-slate-600 whitespace-nowrap text-[12px]">
+                                        <thead class="text-slate-700 bg-slate-50 sticky top-0 border-b border-slate-200">
+                                            <tr>
+                                                <th class="px-2 py-1.5">#</th>
+                                                <th class="px-2 py-1.5">狀態</th>
+                                                <th class="px-2 py-1.5">M(g)</th>
+                                                <th class="px-2 py-1.5">V₁</th>
+                                                <th class="px-2 py-1.5">V₂</th>
+                                                <th class="px-2 py-1.5 text-blue-700">V(cm³)</th>
+                                                <th class="px-2 py-1.5 text-amber-700">D</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="${k}-tbody"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+            }
+
+            // ---- 物體 HTML ----
+            function objectsHTML(zone) {
+                const isBeaker = zone === 'beaker', isBalance = zone === 'balance';
+                const floatBottom = isBeaker ? `calc(${waterHeightPercent()}% - 10px)` : 'auto';
+                const sinkBottom  = isBeaker ? '8px' : (isBalance ? '14px' : 'auto');
+
+                // 綁定狀態：兩物體一起顯示在沉體所在的區域
+                if (config.allowTie && L.isTied) {
+                    const sinker  = config.objects.find(o => o.type === 'sinker');
+                    const floater = config.objects.find(o => o.type === 'floater');
+                    if (L.location[sinker.id] !== zone) return '';
+                    const sel = L.selectedObj === 'bound' ? 'obj-selected rounded-lg' : '';
+                    const bottom = zone === 'table' ? '8px' : sinkBottom;
+                    const left   = zone === 'table' ? '40%' : '50%';
+                    const tf     = zone === 'table' ? 'none' : 'translateX(-50%)';
+                    return `<div draggable="true" data-obj="bound"
+                        class="obj absolute z-10 flex flex-col items-center cursor-grab active:cursor-grabbing ${sel}"
+                        style="bottom:${bottom}; left:${left}; transform:${tf}">
+                        <div class="${floater.color} ${floater.shape} ${floater.size} ${floater.text} flex items-center justify-center font-bold text-[12px] shadow-md z-20">${esc(floater.label)}</div>
+                        <div class="w-1 h-5 bg-gray-300 border-x border-dashed border-gray-500 z-10 -my-1"></div>
+                        <div class="${sinker.color} ${sinker.shape} ${sinker.size} ${sinker.text} flex items-center justify-center font-bold text-[12px] shadow-md z-20">${esc(sinker.label)}</div>
+                    </div>`;
+                }
+
+                return config.objects.map((o, i) => {
+                    if (L.location[o.id] !== zone) return '';
+                    const sel = L.selectedObj === o.id ? 'obj-selected' : '';
+                    const bottom = zone === 'table' ? '8px'
+                        : (o.type === 'floater' && isBeaker) ? floatBottom : sinkBottom;
+                    const left = zone === 'table' ? `${25 + i * 35}%` : '50%';
+                    const tf   = zone === 'table' ? 'none' : 'translateX(-50%)';
+                    return `<div draggable="true" data-obj="${o.id}"
+                        class="obj ${o.color} ${o.shape} ${o.size} ${o.text} flex items-center justify-center font-bold text-[12px] shadow-md cursor-grab active:cursor-grabbing absolute ${sel} ${o.type === 'floater' ? 'z-20' : 'z-10'}"
+                        style="bottom:${bottom}; left:${left}; transform:${tf}">${esc(o.label)}</div>`;
+                }).join('');
+            }
+
+            // ---- 局部更新（不動表單輸入框，避免失焦） ----
+            function renderApparatus() {
+                ['balance', 'beaker', 'table'].forEach(z => { $('objs-' + z).innerHTML = objectsHTML(z); });
+
+                const disp = $('display');
+                if (L.isBalanceOn) {
+                    disp.className = 'border-2 border-gray-500 w-[85%] h-10 rounded flex items-center justify-end px-2 shadow-inner font-mono text-[20px] md:text-[22px] font-bold bg-green-100 text-gray-800';
+                    disp.innerHTML = `${(rawMass() - L.tareOffset).toFixed(1)}<span class="text-[12px] ml-1 text-gray-500">g</span>`;
+                } else {
+                    disp.className = 'border-2 border-gray-500 w-[85%] h-10 rounded flex items-center justify-end px-2 shadow-inner font-mono text-[20px] md:text-[22px] font-bold bg-green-900/20 text-transparent';
+                    disp.textContent = '000.0 g';
+                }
+                $('power').className = 'btn-tap px-2 py-0.5 rounded shadow text-white font-bold ' +
+                    (L.isBalanceOn ? 'bg-red-500 active:bg-red-600' : 'bg-green-500 active:bg-green-600');
+                $('power').textContent = L.isBalanceOn ? 'OFF' : 'ON';
+
+                $('water').style.height = L.baseWaterVolume > 0 ? waterHeightPercent() + '%' : '0%';
+                $('reading').textContent = L.baseWaterVolume === 0 ? '---' : currentWaterVolume().toFixed(1) + ' mL';
+
+                if (config.allowTie) {
+                    const b = $('tieBtn');
+                    b.className = 'btn-tap self-center px-5 py-1.5 rounded-full font-bold text-[14px] shadow-sm transition-all active:scale-95 flex items-center gap-2 border-2 disabled:opacity-40 ' +
+                        (L.isTied ? 'bg-red-50 text-red-700 border-red-200 active:bg-red-100'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 active:bg-emerald-100');
+                    b.textContent = L.isTied ? '✂️ 解開繩子' : '🔗 用繩子將兩者綁定（沉錘法）';
+                }
+            }
+
+            function renderRecords() {
+                const tb = $('tbody');
+                if (L.records.length === 0) {
+                    tb.innerHTML = '<tr><td colspan="7" class="text-center py-6 text-slate-400 italic">尚未記錄數據...</td></tr>';
+                } else {
+                    tb.innerHTML = L.records.map((r, i) =>
+                        `<tr class="border-b border-slate-100 active:bg-amber-50">
+                            <td class="px-2 py-1.5 text-slate-400">${i + 1}</td>
+                            <td class="px-2 py-1.5 font-bold max-w-[64px] truncate" title="${esc(r.objectName)}">${esc(r.objectName)}</td>
+                            <td class="px-2 py-1.5 font-mono">${esc(r.mass) || '-'}</td>
+                            <td class="px-2 py-1.5 font-mono">${esc(r.initialVolume) || '-'}</td>
+                            <td class="px-2 py-1.5 font-mono">${esc(r.finalVolume) || '-'}</td>
+                            <td class="px-2 py-1.5 font-mono font-bold text-blue-600">${esc(r.calcVolume) || '-'}</td>
+                            <td class="px-2 py-1.5 font-mono font-bold text-amber-600">${esc(r.density) || '-'}</td>
+                        </tr>`).join('');
+                }
+                $('badge').textContent = `已記錄 ${L.records.length}/${RECORD_LIMIT}`;
+                $('export').disabled = L.records.length === 0;
+                $('clear').disabled  = L.records.length === 0;
+                renderLock();
+            }
+
+            function renderLock() {
+                const locked = isLocked();
+                $('lockTag').classList.toggle('hidden', !locked);
+                $('badge').className = 'ml-auto px-3 py-1 rounded-lg font-extrabold text-[18px] border whitespace-nowrap transition-all duration-200 ' +
+                    (locked ? 'bg-red-50 text-red-600 border-red-200' : 'bg-slate-100 text-slate-700 border-slate-200');
+                $('addWater').disabled = locked;
+                $('removeWater').disabled = locked;
+                if (config.allowTie) $('tieBtn').disabled = locked;
+                $('formBox').classList.toggle('opacity-60', locked);
+                root.querySelectorAll(`#${k}-formBox .lab-input`).forEach(el => el.disabled = locked);
+                const rec = $('record');
+                rec.disabled = locked;
+                rec.textContent = locked ? `已達 ${RECORD_LIMIT} 次上限` : '📥 記錄數據';
+                rec.className = 'btn-tap w-full mt-1.5 py-2 rounded-lg text-[14px] font-bold shadow-sm transition-all disabled:cursor-not-allowed ' +
+                    (locked ? 'bg-slate-400 text-white' : accent.recordBtn + ' text-white');
+
+                // 達上限只記錄一次
+                if (locked && !L.lockLogged) {
+                    L.lockLogged = true;
+                    Logger.log(k, 'SYS', 'EXPERIMENT_LOCKED', { recordCount: L.records.length, limit: RECORD_LIMIT });
+                }
+            }
+
+            // ---- 行為：物體移動（drag 與 tap 共用出口） ----
+            function moveObject(objectId, zone, via) {
+                if (isLocked()) {
+                    Logger.log(k, 'INVALID', 'MOVE_WHILE_LOCKED', { object: objectId, to: zone });
+                    return;
+                }
+                const isBound = objectId === 'bound';
+                const fromZone = isBound ? L.location[config.objects[0].id] : L.location[objectId];
+                if (isBound) {
+                    config.objects.forEach(o => L.location[o.id] = zone);
+                } else {
+                    L.location[objectId] = zone;
+                    // 天平一次只能放一個獨立物體
+                    if (zone === 'balance') {
+                        config.objects.forEach(o => {
+                            if (o.id !== objectId && L.location[o.id] === 'balance') L.location[o.id] = 'table';
+                        });
+                    }
+                }
+                L.selectedObj = null;
+                renderApparatus();
+                if (fromZone !== zone) {
+                    Logger.log(k, 'MANIP', 'MOVE_OBJECT', { object: objectId, from: fromZone, to: zone, via, tied: L.isTied });
+                }
+            }
+
+            function handleObjectTap(id) {
+                const payload = (config.allowTie && L.isTied) ? 'bound' : id;
+                const next = L.selectedObj === payload ? null : payload;
+                L.selectedObj = next;
+                renderApparatus();
+                Logger.log(k, 'MANIP', next ? 'SELECT_OBJECT' : 'DESELECT_OBJECT', { object: payload });
+            }
+
+            function changeWater(delta) {
+                if (isLocked()) { Logger.log(k, 'INVALID', 'WATER_WHILE_LOCKED', { delta }); return; }
+                const prev = L.baseWaterVolume;
+                const next = Math.min(Math.max(prev + delta, 0), config.maxBaseWater);
+                if (next === prev) return;
+                L.baseWaterVolume = next;
+                renderApparatus();
+                Logger.log(k, 'MANIP', 'CHANGE_WATER', { action: delta > 0 ? 'add' : 'remove', newVolume: next });
+            }
+
+            function handleTie() {
+                if (isLocked()) { Logger.log(k, 'INVALID', 'TIE_WHILE_LOCKED', {}); return; }
+                L.isTied = !L.isTied;
+                if (L.isTied) config.objects.forEach(o => L.location[o.id] = 'table');
+                L.selectedObj = null;
+                renderApparatus();
+                Logger.log(k, 'MANIP', 'TOGGLE_TIE', { isTied: L.isTied });
+            }
+
+            function handleTare() {
+                if (!L.isBalanceOn) { Logger.log(k, 'INVALID', 'TARE_WHILE_OFF', {}); return; }
+                L.tareOffset = rawMass();
+                renderApparatus();
+                Logger.log(k, 'MEASURE', 'TARE_BALANCE', { offset: +L.tareOffset.toFixed(1) });
+            }
+
+            function handlePower() {
+                L.isBalanceOn = !L.isBalanceOn;
+                if (!L.isBalanceOn) L.tareOffset = 0;
+                renderApparatus();
+                Logger.log(k, 'MEASURE', 'TOGGLE_BALANCE_POWER', { isOn: L.isBalanceOn });
+            }
+
+            // ---- 表單 ----
+            function readForm() {
+                const f = { objectName: $('f-objectName').value };
+                FORM_FIELDS.forEach(x => f[x.name] = $('f-' + x.name).value);
+                f.density = $('f-density').value;
+                return f;
+            }
+            function clearFormValues() {
+                FORM_FIELDS.forEach(x => $('f-' + x.name).value = '');
+                $('f-density').value = '';
+            }
+
+            function handleRecord() {
+                if (isLocked()) { Logger.log(k, 'INVALID', 'RECORD_WHILE_LOCKED', {}); return; }
+                const data = readForm();
+                if (!data.mass && !data.initialVolume && !data.finalVolume && !data.calcVolume && !data.density) {
+                    Logger.log(k, 'INVALID', 'RECORD_EMPTY_FORM', {});
+                    showAlert('尚未輸入數據', '請至少輸入一項測量結果，再按「記錄數據」。');
+                    return;
+                }
+                L.records.push(Object.assign({ id: Date.now() }, data));
+                clearFormValues();
+                renderRecords();
+                Logger.log(k, 'DATA', 'SAVE_RECORD', { data, recordIndex: L.records.length });
+
+                const badge = $('badge');
+                badge.classList.add('flash');
+                setTimeout(() => badge.classList.remove('flash'), 750);
+            }
+
+            function handleClearRecords() {
+                if (L.records.length === 0) return;
+                showConfirm('清除確認',
+                    `確定要清除「${config.title}」的所有紀錄嗎？\n（注意：${RECORD_LIMIT} 次記錄上限不會因此歸零）`,
+                    () => {
+                        const n = L.records.length;
+                        L.records = [];
+                        renderRecords();
+                        Logger.log(k, 'DATA', 'CLEAR_RECORDS', { clearedCount: n });
+                    });
+            }
+
+            function exportCSV() {
+                if (L.records.length === 0) return;
+                const header = ['objectName', 'mass_g', 'V1_mL', 'V2_mL', 'V_cm3', 'density_g_cm3'];
+                const rows = L.records.map(r => [AisiI18n.translate(r.objectName), r.mass, r.initialVolume, r.finalVolume, r.calcVolume, r.density].join(','));
+                const blob = new Blob(['\uFEFF' + header.join(',') + '\n' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = `${k}_records.csv`;
+                a.click();
+                URL.revokeObjectURL(a.href);
+                Logger.log(k, 'EXPORT', 'EXPORT_RECORDS', { count: L.records.length });
+            }
+
+            // ---- 掛載與事件綁定 ----
+            function mount(container) {
+                container.innerHTML = skeleton();
+
+                $('tare').addEventListener('click', e => { e.stopPropagation(); handleTare(); });
+                $('power').addEventListener('click', e => { e.stopPropagation(); handlePower(); });
+                $('addWater').addEventListener('click', e => { e.stopPropagation(); changeWater(10); });
+                $('removeWater').addEventListener('click', e => { e.stopPropagation(); changeWater(-10); });
+                if (config.allowTie) $('tieBtn').addEventListener('click', handleTie);
+                $('record').addEventListener('click', handleRecord);
+                $('clear').addEventListener('click', handleClearRecords);
+                $('export').addEventListener('click', exportCSV);
+
+                // 表單：只在填寫時落 log，值本身由 DOM 保管（故重繪不影響輸入）
+                container.querySelectorAll('.lab-input').forEach(el => {
+                    el.addEventListener('change', () => {
+                        Logger.log(k, 'DATA', 'EDIT_FORM_FIELD', { field: el.dataset.field, hasValue: el.value !== '' });
+                    });
+                });
+
+                // 三個放置區：拖放 + 點擊移動（事件委派，物體是動態產生的）
+                container.querySelectorAll('[data-zone]').forEach(zoneEl => {
+                    const zone = zoneEl.dataset.zone;
+                    zoneEl.addEventListener('dragover', e => e.preventDefault());
+                    zoneEl.addEventListener('drop', e => {
+                        e.preventDefault();
+                        const objectId = e.dataTransfer.getData('objectId');
+                        if (objectId) moveObject(objectId, zone, 'drag');
+                    });
+                    zoneEl.addEventListener('click', e => {
+                        const objEl = e.target.closest('[data-obj]');
+                        if (objEl) { handleObjectTap(objEl.dataset.obj); return; }   // 點物體＝選取
+                        if (L.selectedObj) moveObject(L.selectedObj, zone, 'tap');   // 點空白區＝放置
+                    });
+                    zoneEl.addEventListener('dragstart', e => {
+                        const objEl = e.target.closest('[data-obj]');
+                        if (!objEl) return;
+                        const raw = objEl.dataset.obj;
+                        const payload = (config.allowTie && L.isTied) ? 'bound' : raw;
+                        e.dataTransfer.setData('objectId', payload);
+                        Logger.log(k, 'MANIP', 'DRAG_START', { object: payload });
+                    });
+                });
+
+                renderApparatus();
+                renderRecords();
+            }
+
+            return { mount, state: L };
+        }
+
+        // ============================================================
+        // 5. 主程式：頂部導覽 + 兩部分常駐掛載（用 display 切換，狀態不流失）
+        // ============================================================
+        const root = document.getElementById('root');
+        root.innerHTML = `
+            <div class="h-full flex flex-col bg-slate-50 font-sans text-slate-800">
+                <div class="bg-white border-b border-slate-200 shadow-sm flex-shrink-0">
+                    <div class="flex flex-row items-stretch px-2">
+                        <div class="text-[16px] md:text-[18px] font-black text-indigo-700 py-2 px-2 flex items-center gap-2 whitespace-nowrap">
+                            ${icon('beaker', 20)} <span class="hidden sm:inline">密度測量綜合模擬</span>
+                        </div>
+                        <div class="flex-1 flex overflow-x-auto">
+                            <button data-tab="sinking" class="tab-btn btn-tap flex-1 md:flex-none px-3 md:px-5 py-2 md:py-3 text-[14px] md:text-[16px] font-bold border-b-4 transition-colors whitespace-nowrap">第一部分：沉體密度（排水法）</button>
+                            <button data-tab="floating" class="tab-btn btn-tap flex-1 md:flex-none px-3 md:px-5 py-2 md:py-3 text-[14px] md:text-[16px] font-bold border-b-4 transition-colors whitespace-nowrap">第二部分：浮體密度（沉錘法）</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex-1 min-h-0 relative">
+                    <div id="panel-sinking" class="absolute inset-0 tab-shown"></div>
+                    <div id="panel-floating" class="absolute inset-0 tab-hidden"></div>
+                </div>
+            </div>
+
+            <!-- 共用 Dialog -->
+            <div id="dialog" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+                <div class="bg-white rounded-xl shadow-xl max-w-sm w-full p-4">
+                    <h4 class="font-bold text-slate-800 flex items-center gap-2 mb-2 text-[16px]">
+                        ${icon('alertCircle', 18, 'text-amber-500')} <span id="dialog-title"></span>
+                    </h4>
+                    <p id="dialog-msg" class="text-[14px] text-slate-600 whitespace-pre-line mb-4"></p>
+                    <div class="flex gap-2 justify-end">
+                        <button id="dialog-cancel" class="btn-tap px-4 py-2 rounded-lg text-[14px] font-bold bg-slate-100 text-slate-600 active:bg-slate-200">取消</button>
+                        <button id="dialog-ok" class="btn-tap px-4 py-2 rounded-lg text-[14px] font-bold bg-indigo-600 text-white active:bg-indigo-700">我知道了</button>
+                    </div>
+                </div>
+            </div>`;
+
+        document.getElementById('dialog-cancel').addEventListener('click', closeDialog);
+        document.getElementById('dialog-ok').addEventListener('click', () => {
+            const cb = dialogConfirmCb;
+            const isConfirm = document.getElementById('dialog').dataset.type === 'confirm';
+            closeDialog();
+            if (isConfirm && cb) cb();
+        });
+
+        const TAB_ACTIVE = {
+            sinking:  ['border-blue-500', 'text-blue-600', 'bg-blue-50/50'],
+            floating: ['border-amber-500', 'text-amber-600', 'bg-amber-50/50']
+        };
+        const TAB_IDLE = ['border-transparent', 'text-slate-500', 'active:text-slate-700', 'active:bg-slate-50'];
+
+        function paintTabs() {
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                const t = btn.dataset.tab;
+                btn.classList.remove(...TAB_ACTIVE.sinking, ...TAB_ACTIVE.floating, ...TAB_IDLE);
+                btn.classList.add(...(t === activeTab ? TAB_ACTIVE[t] : TAB_IDLE));
+            });
+            document.getElementById('panel-sinking').className  = 'absolute inset-0 ' + (activeTab === 'sinking'  ? 'tab-shown' : 'tab-hidden');
+            document.getElementById('panel-floating').className = 'absolute inset-0 ' + (activeTab === 'floating' ? 'tab-shown' : 'tab-hidden');
+        }
+
+        function switchTab(tab) {
+            if (tab === activeTab) return;
+            const from = activeTab;
+            activeTab = tab;
+            paintTabs();
+            Logger.switchTab(from, tab);
+        }
+        document.querySelectorAll('.tab-btn').forEach(btn =>
+            btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+
+        const sinkingLab  = createLab(SINKING_CONFIG,  'sinking',  { headerBg: 'bg-blue-600',  recordBtn: 'bg-indigo-600 active:bg-indigo-700' });
+        const floatingLab = createLab(FLOATING_CONFIG, 'floating', { headerBg: 'bg-amber-600', recordBtn: 'bg-amber-600 active:bg-amber-700' });
+        sinkingLab.mount(document.getElementById('panel-sinking'));
+        floatingLab.mount(document.getElementById('panel-floating'));
+        paintTabs();
+
+        Logger.init();
+    </script>
+    <script>
+        // ============================================================
+        // 6. 初次操作導覽（Onboarding Tour）— 新增區塊
+        //    ・第一次開啟自動播放；完成或略過後記在 localStorage，之後不再自動跳出
+        //    ・頂部「❓ 操作說明」按鈕可隨時重看
+        //    ・只讀取既有 DOM 來定位聚光燈，不更動任何實驗狀態，也不寫入 TaskInteractionData
+        // ============================================================
+        (function () {
+            const TOUR_KEY = 'densityLabTourDone_v1';
+            const PAD = 6, GAP = 12, MARGIN = 12;
+
+            const el  = id => document.getElementById(id);
+            const tab = () => (typeof activeTab !== 'undefined' ? activeTab : 'sinking');
+            const inPanel = sel => document.querySelector(`#panel-${tab()} ${sel}`);
+
+            const STEPS = [
+                { title: '👋 歡迎來到密度測量實驗室',
+                  text: '接下來用 1 分鐘帶你認識各區的操作方式。<br>可按 <b>下一步</b>，或用鍵盤 ← → 切換，Esc 略過。',
+                  target: () => null },
+                { title: '兩個實驗部分',
+                  text: '<b>第一部分</b>用排水法測沉體密度；<b>第二部分</b>用沉錘法測浮體（木塊）密度。<br>切換分頁時，兩邊的儀器狀態與數據都會保留。',
+                  target: () => document.querySelector('.tab-btn') && document.querySelector('.tab-btn').parentElement },
+                { title: '任務目標與記錄次數',
+                  text: '這裡寫著本部分的任務。右側徽章是已記錄次數，<b>每部分最多 10 筆</b>，用完就會鎖定，記錄前請先確認讀數。',
+                  target: () => el(tab() + '-badge') && el(tab() + '-badge').parentElement },
+                { title: '移動物體',
+                  text: '物體一開始都在實驗桌面上。<br>💻 <b>電腦</b>：直接拖曳到電子秤或量杯。<br>📱 <b>平板／手機</b>：先點物體（出現黃色光圈），再點想放的區域。',
+                  target: () => inPanel('[data-zone="table"]') },
+                { title: '電子秤：測質量 M',
+                  text: '把物體放上秤盤即可讀出質量。<b>TARE</b> 會把目前讀數歸零，<b>OFF／ON</b> 切換電源。秤盤一次只放一個物體。',
+                  target: () => inPanel('[data-zone="balance"]') },
+                { title: '量杯：測體積 V',
+                  text: '用 <b>加水／倒水</b> 調整水量（每次 10 mL）。<br>放入物體<b>前</b>先讀水位 V₁，放入<b>後</b>再讀 V₂，兩者相減就是物體體積。',
+                  target: () => inPanel('[data-zone="beaker"]') },
+                { title: '浮體怎麼辦？沉錘法',
+                  text: '第二部分的木塊會浮在水面，無法直接量體積。那裡有一顆 <b>🔗 綁繩</b> 按鈕，可把木塊和鐵塊綁在一起沉入水中。',
+                  target: () => tab() === 'floating'
+                      ? el('floating-tieBtn')
+                      : document.querySelector('.tab-btn[data-tab="floating"]') },
+                { title: '填寫數據紀錄表',
+                  text: '選擇「測量狀態」，填入讀到的數值；<b>體積 V 與密度 D 要自己計算</b>後填入，再按 <b>📥 記錄數據</b>。',
+                  target: () => el(tab() + '-formBox') },
+                { title: '紀錄、匯出與清除',
+                  text: '記錄會出現在下方表格。標題列右側可 <b>匯出 CSV</b> 或 <b>清除紀錄</b>（清除不會讓 10 次上限歸零）。',
+                  target: () => el(tab() + '-export') && el(tab() + '-export').parentElement.parentElement },
+                { title: '準備好了！',
+                  text: '之後想再看一次說明，隨時點這個 <b>❓ 操作說明</b> 按鈕。開始動手測量吧！',
+                  target: () => el('tour-help-btn') }
+            ];
+
+            // ---- 建立導覽圖層（附加於 body，不改動原有 DOM） ----
+            const layer = document.createElement('div');
+            layer.id = 'tour-layer';
+            layer.className = 'tour-off';
+            layer.setAttribute('role', 'dialog');
+            layer.setAttribute('aria-modal', 'true');
+            layer.innerHTML = `
+                <div id="tour-blocker"></div>
+                <div id="tour-spot"></div>
+                <div id="tour-card">
+                    <div class="tour-step" id="tour-step"></div>
+                    <h4 id="tour-title"></h4>
+                    <p id="tour-text"></p>
+                    <div id="tour-dots"></div>
+                    <div class="flex items-center gap-2">
+                        <button id="tour-skip" class="btn-tap text-[13px] font-bold text-slate-400 px-1 py-1 active:text-slate-600">略過導覽</button>
+                        <button id="tour-prev" class="btn-tap ml-auto px-3 py-1.5 rounded-lg text-[14px] font-bold bg-slate-100 text-slate-600 active:bg-slate-200">上一步</button>
+                        <button id="tour-next" class="btn-tap px-4 py-1.5 rounded-lg text-[14px] font-bold bg-indigo-600 text-white active:bg-indigo-700">下一步</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(layer);
+
+            // ---- 頂部「操作說明」按鈕（附加到既有標題列尾端） ----
+            const headerRow = document.querySelector('#root .border-b > .flex');
+            if (headerRow) {
+                const help = document.createElement('button');
+                help.id = 'tour-help-btn';
+                help.className = 'btn-tap flex-shrink-0 mx-1 px-3 py-1.5 rounded-full text-[13px] md:text-[14px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 active:bg-indigo-100 whitespace-nowrap';
+                help.innerHTML = '❓<span class="hidden sm:inline"> 操作說明</span>';
+                help.title = '重看操作導覽';
+                help.addEventListener('click', () => start());
+                headerRow.appendChild(help);
+            }
+
+            const spot = el('tour-spot'), card = el('tour-card');
+            let idx = 0, active = false;
+
+            function place() {
+                if (!active) return;
+                const s = STEPS[idx];
+                const t = s.target();
+                const r = t ? t.getBoundingClientRect() : null;
+                const vw = window.innerWidth, vh = window.innerHeight;
+                const cw = card.offsetWidth, ch = card.offsetHeight;
+
+                if (!r || r.width === 0 || r.height === 0) {
+                    spot.classList.add('tour-nospot');
+                    spot.style.top = vh / 2 + 'px'; spot.style.left = vw / 2 + 'px';
+                    card.style.left = Math.max(MARGIN, (vw - cw) / 2) + 'px';
+                    card.style.top  = Math.max(MARGIN, (vh - ch) / 2) + 'px';
+                    return;
+                }
+                spot.classList.remove('tour-nospot');
+                const top = Math.max(0, r.top - PAD), left = Math.max(0, r.left - PAD);
+                const w = Math.min(vw - left, r.width + PAD * 2), h = Math.min(vh - top, r.height + PAD * 2);
+                Object.assign(spot.style, { top: top + 'px', left: left + 'px', width: w + 'px', height: h + 'px' });
+
+                // 卡片位置：下 → 上 → 右 → 左 → 畫面底部
+                let cx, cy;
+                if (top + h + GAP + ch <= vh - MARGIN)       { cy = top + h + GAP; cx = left + w / 2 - cw / 2; }
+                else if (top - GAP - ch >= MARGIN)           { cy = top - GAP - ch; cx = left + w / 2 - cw / 2; }
+                else if (left + w + GAP + cw <= vw - MARGIN) { cx = left + w + GAP; cy = top + h / 2 - ch / 2; }
+                else if (left - GAP - cw >= MARGIN)          { cx = left - GAP - cw; cy = top + h / 2 - ch / 2; }
+                else                                          { cx = (vw - cw) / 2; cy = vh - ch - MARGIN; }
+                card.style.left = Math.min(Math.max(MARGIN, cx), vw - cw - MARGIN) + 'px';
+                card.style.top  = Math.min(Math.max(MARGIN, cy), vh - ch - MARGIN) + 'px';
+            }
+
+            function render() {
+                const s = STEPS[idx];
+                el('tour-step').textContent = `步驟 ${idx + 1} / ${STEPS.length}`;
+                el('tour-title').textContent = s.title;
+                el('tour-text').innerHTML = s.text;
+                el('tour-dots').innerHTML = STEPS.map((_, i) => `<span class="${i === idx ? 'on' : ''}"></span>`).join('');
+                el('tour-prev').style.visibility = idx === 0 ? 'hidden' : 'visible';
+                el('tour-next').textContent = idx === STEPS.length - 1 ? '開始實驗 ✓' : '下一步';
+                const t = s.target();
+                if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                requestAnimationFrame(place);
+            }
+
+            function start() {
+                idx = 0; active = true;
+                layer.classList.remove('tour-off');
+                render();
+                el('tour-next').focus({ preventScroll: true });
+            }
+            function finish() {
+                active = false;
+                layer.classList.add('tour-off');
+                try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) { /* 隱私模式：忽略 */ }
+            }
+            function go(d) {
+                const n = idx + d;
+                if (n < 0) return;
+                if (n >= STEPS.length) { finish(); return; }
+                idx = n; render();
+            }
+
+            el('tour-next').addEventListener('click', () => go(1));
+            el('tour-prev').addEventListener('click', () => go(-1));
+            el('tour-skip').addEventListener('click', finish);
+            window.addEventListener('resize', place);
+            document.addEventListener('keydown', e => {
+                if (!active) return;
+                if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); go(1); }
+                else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+                else if (e.key === 'Escape') { e.preventDefault(); finish(); }
+            });
+
+            // 平台／教師可呼叫：重新播放導覽、或讓下次開頁再自動播放
+            window.startDensityLabTour = start;
+            window.resetDensityLabTour = () => { try { localStorage.removeItem(TOUR_KEY); } catch (e) {} };
+
+            // 第一次開啟才自動播放（等 Tailwind 套完樣式、版面穩定）
+            let done = false;
+            try { done = localStorage.getItem(TOUR_KEY) === '1'; } catch (e) {}
+            if (!done) setTimeout(start, 500);
+        })();
+    </script>
+</body>
+</html>
